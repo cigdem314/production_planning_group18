@@ -2,7 +2,8 @@
 # Module: Forecasting (Nahmias, Chapter 2)  --  Assignment 2
 #
 # Menu "Forecasting" in the navbar:
-#   Data                 upload Excel / CSV, pick the sheet and the series,
+#   Data                 built-in sample series (shown on start) or upload
+#                        Excel / CSV, pick the sheet and the series,
 #                        set horizon, season length, error window
 #   Stationary series    Moving Average, Weighted Moving Average,
 #                        Simple Exponential Smoothing, Seasonal Factors
@@ -526,8 +527,194 @@ fc_read_csv <- function(path, sep = "auto", dec = "auto") {
 }
 
 # Columns that hold at least 3 numbers
+# Built-in sample data: 48 months of sales (Jan 2022 - Dec 2025) with an upward
+# trend and a yearly season (N = 12). The app opens with this series so every
+# method page shows results without uploading a file.
+fc_sample_data <- function() {
+  data.frame(
+    Month = format(seq(as.Date("2022-01-01"), by = "month", length.out = 48), "%Y-%m"),
+    Period = 1:48,
+    Sales = c(406, 402, 514, 524, 589, 680, 675, 627, 598, 531, 446, 448,
+              425, 483, 550, 588, 658, 786, 791, 720, 620, 628, 464, 480,
+              496, 502, 591, 635, 680, 798, 852, 749, 690, 633, 532, 523,
+              541, 553, 640, 709, 772, 886, 971, 894, 752, 731, 589, 598),
+    check.names = FALSE)
+}
+fc_sample_name <- "Built-in sample data (monthly sales, 2022-2025)"
+
 fc_numeric_cols <- function(df) {
   names(df)[vapply(df, function(col) sum(!is.na(fc_as_num(col))) >= 3, logical(1))]
+}
+
+
+
+# ---------------------------------------------------------------------
+# 3b) READING THE RESULT: data diagnosis, method fit, summary cards
+# ---------------------------------------------------------------------
+
+# What each method does in one sentence, and which patterns it can model
+fc_method_info <- list(
+  ma    = list(name = "Moving Average", trend = FALSE, season = FALSE,
+               what = "The next value is the average of the last N periods."),
+  wma   = list(name = "Weighted Moving Average", trend = FALSE, season = FALSE,
+               what = "The next value is a weighted average of the last periods; recent periods can count more."),
+  ses   = list(name = "Simple Exponential Smoothing", trend = FALSE, season = FALSE,
+               what = "Each forecast corrects the previous one by a share (alpha) of its last error."),
+  qd    = list(name = "Seasonal Factors", trend = FALSE, season = TRUE,
+               what = "Overall average times a seasonal factor for each position in the season."),
+  holt  = list(name = "Holt's Method", trend = TRUE, season = FALSE,
+               what = "Smooths the level and the slope separately, so the forecast follows a trend."),
+  dec   = list(name = "Seasonal Decomposition", trend = TRUE, season = TRUE,
+               what = "Removes the seasonal pattern, fits a trend line, then puts the season back."),
+  win   = list(name = "Winters' Method", trend = TRUE, season = TRUE,
+               what = "Updates the level, the slope and the seasonal factors every period."),
+  ar    = list(name = "AR(p) model", trend = FALSE, season = FALSE,
+               what = "Each value is explained by the previous p values of the series."),
+  bjma  = list(name = "MA(q) model", trend = FALSE, season = FALSE,
+               what = "Each value is explained by the last q random shocks."),
+  arma  = list(name = "ARMA(p,q) model", trend = FALSE, season = FALSE,
+               what = "Combines the AR and MA parts for a stationary series."),
+  arima = list(name = "ARIMA(p,d,q) model", trend = TRUE, season = FALSE,
+               what = "Takes differences to remove the trend, then fits an ARMA model.")
+)
+
+# Pattern in the data: trend, seasonality (for season length N), autocorrelation
+fc_diagnose <- function(d, N) {
+  n <- length(d); t <- seq_len(n)
+  co <- summary(lm(d ~ t))$coefficients
+  b <- co[2, 1]; p <- co[2, 4]
+  change <- b * (n - 1)
+  rel <- abs(change) / abs(mean(d))
+  trend <- isTRUE(p < 0.05 && rel >= 0.10)          # significant and at least 10% of the mean
+  ab <- fc_line(d, t)
+  resid <- d - (ab[["a"]] + ab[["b"]] * t)
+  lim <- 1.96 / sqrt(n)
+  season <- NA; spread <- NA
+  if (N >= 2 && n >= 2 * N) {
+    cma <- fc_cma(d, N)
+    s <- fc_season(t, N)
+    raw <- tapply(d / cma, s, mean, na.rm = TRUE)
+    cf <- raw * N / sum(raw)
+    spread <- max(cf) - min(cf)
+    acfN <- acf(resid, lag.max = N, plot = FALSE)$acf[N + 1]
+    season <- isTRUE(spread >= 0.15 && acfN > lim)   # factors differ and the pattern repeats every N
+  }
+  ac1 <- acf(resid, lag.max = 1, plot = FALSE)$acf[2]
+  autocorr <- isTRUE(ac1 > lim)
+  seas <- isTRUE(season)
+  pattern <- if (trend && seas) "a trend and seasonality"
+             else if (trend) "a trend (no seasonality)"
+             else if (seas) "seasonality (no trend)"
+             else if (autocorr) "no trend or seasonality, but each value depends on the previous ones"
+             else "no trend and no seasonality (a stable level with random noise)"
+  rec <- if (trend && seas) c("win", "dec")
+         else if (trend) c("holt", "arima")
+         else if (seas) c("qd", "dec", "win")
+         else if (autocorr) c("ar", "arma")
+         else c("ses", "ma", "wma")
+  list(n = n, N = N, b = b, change = change, rel = rel, trend = trend, season = season,
+       spread = spread, ac1 = ac1, autocorr = autocorr, pattern = pattern, rec = rec)
+}
+
+fc_card <- function(title, value, sub, col = "#222") {
+  tags$div(style = paste("flex: 1 1 160px; background: #fff; border: 1px solid #dfe3e8;",
+                         "border-radius: 6px; padding: 10px 12px; margin: 0 8px 8px 0;"),
+    tags$div(style = "font-size: 12px; color: #666;", title),
+    tags$div(style = paste0("font-size: 20px; font-weight: 600; color: ", col, ";"), value),
+    tags$div(style = "font-size: 12px; color: #666;", sub))
+}
+
+fc_box <- function(title, body, col) {
+  tags$div(style = paste0("border-left: 4px solid ", col, "; background: #fafbfc;",
+                          " padding: 8px 12px; margin: 6px 0 10px 0;"),
+    tags$div(style = "font-weight: 600; margin-bottom: 4px;", title),
+    body)
+}
+
+# The "reading the result" block shown on every method page
+fc_story <- function(r, key, dg) {
+  info <- fc_method_info[[key]]
+  e <- r$errors
+  n <- length(r$d)
+  in_sample <- !is.null(r$fit_label)
+  # cards
+  ok <- !is.na(r$fitted) & seq_len(n) >= e[["from"]]
+  err <- r$fitted[ok] - r$d[ok]
+  bias <- if (length(err)) mean(err) else NA
+  ts <- if (length(err) && e[["MAD"]] > 0) sum(err) / e[["MAD"]] else NA
+  # benchmark: naive forecast (next value = last value) on the same periods
+  naive <- c(NA, r$d[-n])
+  common <- ok & !is.na(naive) & r$d != 0
+  m_mape <- if (any(common)) mean(abs((r$fitted[common] - r$d[common]) / r$d[common])) * 100 else NA
+  n_mape <- if (any(common)) mean(abs((naive[common] - r$d[common]) / r$d[common])) * 100 else NA
+  ratio <- m_mape / n_mape
+  acc <- if (is.na(ratio) || !is.finite(ratio)) c("no naive benchmark", "#888")
+         else if (ratio < 0.9) c(paste0(fc_fmt(100 * (1 - ratio), 0), "% better than the naive forecast (",
+                                       fc_fmt(n_mape, 1), "%)"), "#2E7D32")
+         else if (ratio > 1.1) c(paste0(fc_fmt(100 * (ratio - 1), 0), "% worse than the naive forecast (",
+                                       fc_fmt(n_mape, 1), "%)"), "#C62828")
+         else c(paste0("about the same as the naive forecast (", fc_fmt(n_mape, 1), "%)"), "#B26A00")
+  bias_txt <- if (is.na(ts)) c("-", "", "#888")
+              else if (ts > 4) c("Over-forecasting", "forecasts are too high on average", "#C62828")
+              else if (ts < -4) c("Under-forecasting", "forecasts are too low on average", "#C62828")
+              else c("No systematic bias", "errors fall on both sides", "#2E7D32")
+  cards <- tags$div(style = "display: flex; flex-wrap: wrap; margin-top: 6px;",
+    fc_card(paste0("Forecast for period ", n + 1), fc_fmt(r$future[1], 1),
+            if (length(r$future) > 1) paste0("next ", length(r$future), " periods: ",
+                                             fc_fmt(min(r$future), 0), " to ", fc_fmt(max(r$future), 0))
+            else ""),
+    fc_card(if (in_sample) "Typical error (MAD, in-sample fit)" else "Typical error (MAD)",
+            paste0("\u00b1", fc_fmt(e[["MAD"]], 1)), "units per period"),
+    fc_card("Percentage error (MAPE)", paste0(fc_fmt(e[["MAPE"]], 1), "%"), acc[1], acc[2]),
+    fc_card("Bias (tracking signal)", if (is.na(ts)) "-" else fc_fmt(ts, 1),
+            paste0(bias_txt[1], if (!is.na(bias)) paste0(", mean error ", fc_fmt(bias, 1)) else ""),
+            bias_txt[3]))
+  # does the method fit the data?
+  fit_box <- NULL
+  if (!is.null(dg)) {
+    need_t <- dg$trend; need_s <- isTRUE(dg$season)
+    miss <- c(if (need_t && !info$trend) "the trend", if (need_s && !info$season) "the seasonality")
+    extra <- c(if (!need_t && info$trend) "a trend", if (!need_s && info$season && !is.na(dg$season)) "seasonality")
+    rec_names <- vapply(dg$rec, function(k) fc_method_info[[k]]$name, character(1))
+    findings <- tags$p(style = "margin: 0 0 4px 0;",
+      paste0("The data shows ", dg$pattern, ".",
+             if (dg$trend) paste0(" The trend line changes the level by about ",
+                                  fc_fmt(dg$change, 0), " units over the data (",
+                                  fc_fmt(100 * dg$rel, 0), "% of the mean).") else "",
+             if (is.na(dg$season)) paste0(" Seasonality was not tested: it needs at least 2N = ",
+                                           2 * dg$N, " values.")
+             else if (isTRUE(dg$season)) paste0(" Seasonal factors (N = ", dg$N, ") range over ",
+                                                 fc_fmt(dg$spread, 2), ".")
+             else paste0(" No seasonality found with N = ", dg$N,
+                         " (check N on the Data page if the data is monthly, quarterly or daily).")))
+    if (length(miss) > 0) {
+      fit_box <- fc_box("Does this method fit the data?  Not well", tagList(findings,
+        tags$p(style = "margin: 0;", paste0(info$name, " does not model ", paste(miss, collapse = " or "),
+               ", so its forecasts will lag behind the data. Recommended: ",
+               paste(rec_names, collapse = " or "), "."))), "#E0A100")
+    } else if (length(extra) > 0) {
+      fit_box <- fc_box("Does this method fit the data?  More than needed", tagList(findings,
+        tags$p(style = "margin: 0;", paste0(info$name, " also models ", paste(extra, collapse = " and "),
+               ", which was not found in the data. A simpler method (",
+               paste(rec_names, collapse = " or "), ") may forecast as well with fewer parameters."))),
+        "#2F6FB0")
+    } else {
+      fit_box <- fc_box("Does this method fit the data?  Yes", tagList(findings,
+        tags$p(style = "margin: 0;", paste0(info$name, " models the pattern found in the data."))),
+        "#2E7D32")
+    }
+  }
+  warn_box <- if (length(r$warn) > 0)
+    fc_box("Note on the parameter search", tagList(lapply(r$warn, tags$p, style = "margin: 0 0 4px 0;")),
+           "#C62828")
+  details <- tags$details(style = "margin: 4px 0 8px 0; color: #444;",
+    tags$summary(style = "cursor: pointer; font-weight: 600;", "Method details"),
+    tags$p(style = "margin: 6px 0 4px 0;", tags$em(info$what)),
+    lapply(r$note, tags$p, style = "margin: 0 0 4px 0;"))
+  note_naive <- tags$div(style = "font-size: 11px; color: #777; margin: -2px 0 6px 0;",
+    "Naive forecast = next value equals the last value. A useful method should beat it; ",
+    "the tracking signal (sum of errors / MAD) outside \u00b14 means a systematic bias.")
+  tagList(cards, note_naive, fit_box, warn_box, details)
 }
 
 
@@ -549,6 +736,7 @@ fc_page_ui <- function(ns, key, title, controls, bj = FALSE) {
                "criterion are set on the Forecasting > Data page.")
     ),
     mainPanel(width = 8,
+      uiOutput(o("context")),
       h4(textOutput(o("title"))),
       uiOutput(o("note")),
       plotOutput(o("plot"), height = "340px"),
@@ -627,19 +815,24 @@ forecasting_ui <- function(id) {
   data_page <- sidebarLayout(
     sidebarPanel(width = 4,
       h4("1. Data"),
-      fileInput(ns("file"), "Upload an Excel (.xlsx, .xls) or CSV (.csv, .txt) file",
-                accept = c(".xlsx", ".xls", ".csv", ".txt")),
-      uiOutput(ns("sheet_ui")),
+      radioButtons(ns("source"), "Data source",
+                   c("Built-in sample data (48 months of sales)" = "sample",
+                     "Upload my own Excel / CSV file" = "upload")),
+      conditionalPanel("input.source == 'upload'", ns = ns,
+        fileInput(ns("file"), "Upload an Excel (.xlsx, .xls) or CSV (.csv, .txt) file",
+                  accept = c(".xlsx", ".xls", ".csv", ".txt")),
+        uiOutput(ns("sheet_ui"))),
       selectInput(ns("col"), "Series (column) to forecast", choices = NULL),
-      selectInput(ns("csv_sep"), "CSV separator",
-                  c("Auto-detect" = "auto", "Comma (,)" = ",",
-                    "Semicolon (;)" = ";", "Tab" = "\t")),
-      selectInput(ns("csv_dec"), "CSV decimal mark",
-                  c("Auto-detect" = "auto", "Point (.)" = ".", "Comma (,)" = ",")),
+      conditionalPanel("input.source == 'upload'", ns = ns,
+        selectInput(ns("csv_sep"), "CSV separator",
+                    c("Auto-detect" = "auto", "Comma (,)" = ",",
+                      "Semicolon (;)" = ";", "Tab" = "\t")),
+        selectInput(ns("csv_dec"), "CSV decimal mark",
+                    c("Auto-detect" = "auto", "Point (.)" = ".", "Comma (,)" = ","))),
       hr(),
       h4("2. Settings used by all methods"),
-      numericInput(ns("h"), "Forecast horizon (number of future periods)", 4, min = 1, max = 60, step = 1),
-      numericInput(ns("N"), "Season length N (seasonal methods)", 4, min = 2, max = 52, step = 1),
+      numericInput(ns("h"), "Forecast horizon (number of future periods)", 12, min = 1, max = 60, step = 1),
+      numericInput(ns("N"), "Season length N (seasonal methods)", 12, min = 2, max = 52, step = 1),
       numericInput(ns("start"), "Error measures use periods from", 1, min = 1, step = 1),
       selectInput(ns("crit"), "Criterion for parameter search", c("MSE", "MAD", "MAPE")),
       helpText("Set 'Error measures use periods from' to the same value on every",
@@ -778,7 +971,7 @@ fc_plot <- function(r, title) {
 }
 
 # Register the common outputs of one method page
-fc_outputs <- function(output, key, res, label) {
+fc_outputs <- function(output, key, res, label, diag) {
   o <- function(x) paste0(key, "_", x)
   # The title shows any warning message (e.g. "not enough data");
   # the other outputs stay empty instead of repeating it.
@@ -793,7 +986,7 @@ fc_outputs <- function(output, key, res, label) {
     paste0(label, "  -  forecast for period ", length(r$d) + 1, ": ", fc_fmt(r$future[1], 2))
   })
   output[[o("note")]] <- renderUI({
-    tags$div(style = "color:#444;", lapply(ok()$note, tags$p))
+    fc_story(ok(), key, tryCatch(diag(), error = function(e) NULL))
   })
   output[[o("plot")]] <- renderPlot(fc_plot(ok(), label))
   output[[o("err")]] <- renderTable({
@@ -845,8 +1038,13 @@ forecasting_server <- function(id) {
   moduleServer(id, function(input, output, session) {
 
     # --- Data -------------------------------------------------------------
+    # The built-in sample is used until the user picks "upload" and gives a file
+    use_sample <- reactive(is.null(input$source) || input$source == "sample")
+    has_data <- reactive(use_sample() || !is.null(input$file))
+    data_name <- reactive(if (use_sample()) fc_sample_name else input$file$name)
+
     file_ext <- reactive({
-      req(input$file)
+      req(!use_sample(), input$file)
       tolower(tools::file_ext(input$file$name))
     })
 
@@ -867,12 +1065,13 @@ forecasting_server <- function(id) {
     })
 
     output$sheet_ui <- renderUI({
-      req(input$file)
+      req(!use_sample(), input$file)
       if (!is.null(sheets()))
         selectInput(session$ns("sheet"), "Excel sheet", sheets(), selected = first_data_sheet())
     })
 
     table_in <- reactive({
+      if (use_sample()) return(fc_sample_data())
       validate(need(input$file, "Upload an Excel or CSV file on the Forecasting > Data page to start."))
       ext <- file_ext()
       df <- if (ext %in% c("xlsx", "xls")) {
@@ -938,17 +1137,34 @@ forecasting_server <- function(id) {
     })
 
     output$data_title <- renderText({
-      validate(need(input$file, "No data yet: upload an Excel or CSV file."))
-      paste0("File: ", input$file$name,
+      validate(need(has_data(), "No data yet: upload an Excel or CSV file."))
+      paste0(if (use_sample()) "" else "File: ", data_name(),
              if (!is.null(input$col) && nzchar(input$col)) paste0("  -  series: ", input$col) else "")
     })
     output$data_info <- renderUI({
-      req(input$file)
+      req(has_data())
       d <- series()
       msg <- paste0(length(d), " observations will be used by every forecasting page.")
-      if (!(file_ext() %in% c("xlsx", "xls")))
+      if (use_sample())
+        msg <- c(msg, paste("This built-in series is shown when the app opens. To use your own data,",
+                            "choose 'Upload my own Excel / CSV file' above."))
+      else if (!(file_ext() %in% c("xlsx", "xls")))
         msg <- c(msg, paste0("CSV read with ", attr(table_in(), "csv_info"), "."))
-      tags$div(lapply(msg, tags$p))
+      dg <- tryCatch(diag(), error = function(e) NULL)
+      rec_box <- NULL
+      if (!is.null(dg)) {
+        rec_names <- vapply(dg$rec, function(k) fc_method_info[[k]]$name, character(1))
+        rec_box <- fc_box("Data pattern and suggested methods", tagList(
+          tags$p(style = "margin: 0 0 4px 0;", paste0("The data shows ", dg$pattern, ".",
+            if (dg$trend) paste0(" The trend line changes the level by about ", fc_fmt(dg$change, 0),
+                                 " units over the data (", fc_fmt(100 * dg$rel, 0), "% of the mean).") else "",
+            if (is.na(dg$season)) paste0(" Seasonality was not tested: it needs at least 2N = ", 2 * dg$N, " values.")
+            else if (isTRUE(dg$season)) paste0(" Seasonal factors with N = ", dg$N, " range over ", fc_fmt(dg$spread, 2), ".")
+            else paste0(" No seasonality found with N = ", dg$N, "."))),
+          tags$p(style = "margin: 0;", paste0("Suggested methods: ", paste(rec_names, collapse = ", "),
+            ". This is a starting point; compare the error measures on the method pages."))), "#2F6FB0")
+      }
+      tagList(tags$div(lapply(msg, tags$p)), rec_box)
     })
     # Data-page outputs below stay empty when there is a problem;
     # the message is shown once, above them (data_info).
@@ -958,7 +1174,7 @@ forecasting_server <- function(id) {
       r
     }
     output$data_plot <- renderPlot({
-      req(input$file)
+      req(has_data())
       d <- series_quiet()
       par(mar = c(4, 4, 1, 1))
       plot(seq_along(d), d, type = "o", pch = 19, col = "grey25",
@@ -966,7 +1182,7 @@ forecasting_server <- function(id) {
       abline(h = mean(d), lty = 3, col = "grey60")
     })
     output$data_summary <- renderTable({
-      req(input$file)
+      req(has_data())
       d <- series_quiet()
       tr <- fc_line(d, seq_along(d))
       data.frame("n" = length(d), "Mean" = fc_fmt(mean(d), 3),
@@ -976,10 +1192,36 @@ forecasting_server <- function(id) {
                  check.names = FALSE)
     })
     output$data_table <- renderTable({
-      req(input$file)
+      req(has_data())
       d <- series_quiet()
       data.frame("Period" = seq_along(d), "Value" = d, check.names = FALSE)
     })
+
+    # Information line on top of every method page: which data and settings are in use
+    context_line <- function(key) {
+      d <- tryCatch(series(), error = function(e) NULL)
+      req(d)
+      s <- set()
+      sh <- attr(table_in(), "sheet")
+      src <- paste0(data_name(), if (!is.null(sh)) paste0(" / ", sh) else "", " / ", input$col)
+      items <- c(paste0("Data: ", src), paste0(length(d), " periods"),
+                 paste0("horizon ", s$h))
+      if (key %in% c("qd", "dec", "win")) items <- c(items, paste0("N = ", s$N))
+      items <- c(items, paste0("errors from period ", s$start))
+      if (key %in% c("ma", "wma", "ses", "holt", "win")) items <- c(items, paste0("search by ", s$crit))
+      tags$div(style = paste("font-size: 12px; color: #555; background: #f4f6f8;",
+                             "border-left: 3px solid #2F6FB0; padding: 6px 10px; margin: 8px 0 4px 0;"),
+               paste(items, collapse = "  \u00b7  "),
+               tags$span(style = "color: #888;", "  (change on the Data page)"))
+    }
+    for (k in c("ma", "wma", "ses", "qd", "holt", "dec", "win", "ar", "bjma", "arma", "arima")) {
+      local({
+        key <- k
+        output[[paste0(key, "_context")]] <- renderUI(context_line(key))
+      })
+    }
+
+    diag <- reactive(fc_diagnose(series(), set()$N))
 
     finish <- function(r, d) {
       r$d <- d
@@ -1004,6 +1246,9 @@ forecasting_server <- function(id) {
         validate(need(N >= 1 && N < n, "N must be between 1 and (number of observations - 1)."))
       }
       r <- fc_ma(d, N, s$h)
+      if (!is.null(srch) && N == 1)
+        r$warn <- paste("The search chose N = 1: the forecast is simply the last value.",
+                        "Averaging past periods does not help on this data, usually because it has a trend or seasonality.")
       if (!is.null(srch)) {
         r$search <- srch
         r$search_title <- paste0("Search result: best N = ", N, " (lowest ", s$crit,
@@ -1011,7 +1256,7 @@ forecasting_server <- function(id) {
       }
       finish(r, d)
     })
-    fc_outputs(output, "ma", res_ma, "Moving Average")
+    fc_outputs(output, "ma", res_ma, "Moving Average", diag)
 
     # --- Weighted moving average --------------------------------------------
     res_wma <- reactive({
@@ -1022,6 +1267,12 @@ forecasting_server <- function(id) {
                  need(N < n, "N must be smaller than the number of observations."))
         sr <- fc_wma_search(d, N, as.numeric(input$wma_step), s$start, s$crit)
         r <- fc_wma(d, sr$best, s$h)
+        if (sr$best[1] >= 0.95)
+          r$warn <- paste("The search put (almost) all weight on the most recent period: the forecast is simply the last value.",
+                          "Averaging does not help on this data, usually because it has a trend or seasonality.")
+        else if (sr$best[1] == 0)
+          r$warn <- paste("The search gave the most recent period no weight. On noisy data this usually means",
+                          "the weights are fitted to random noise; weights that decrease with age (e.g. 3, 2, 1) are safer.")
         names(sr$top)[3] <- s$crit
         r$search <- sr$top
         r$search_title <- paste0("Search result: best ", N, " weights by ", s$crit,
@@ -1036,7 +1287,7 @@ forecasting_server <- function(id) {
       }
       finish(r, d)
     })
-    fc_outputs(output, "wma", res_wma, "Weighted Moving Average")
+    fc_outputs(output, "wma", res_wma, "Weighted Moving Average", diag)
 
     # --- Simple exponential smoothing -------------------------------------
     ses_S0 <- reactive({
@@ -1064,13 +1315,17 @@ forecasting_server <- function(id) {
         names(srch)[2] <- s$crit
       } else a <- input$ses_a
       r <- fc_ses(d, a, ini$S0, s$h, ini$txt)
+      if (!is.null(srch) && a >= 0.95)
+        r$warn <- paste0("The search pushed alpha to ", a, ": the forecast almost copies the last value. ",
+                         "This is a sign that the series is not stationary (trend or seasonality); ",
+                         "Holt's or Winters' method is the better tool.")
       if (!is.null(srch)) {
         r$search <- srch
         r$search_title <- paste0("Search result: alpha = 0.01 ... 1 tried, best 5 by ", s$crit)
       }
       finish(r, d)
     })
-    fc_outputs(output, "ses", res_ses, "Simple Exponential Smoothing")
+    fc_outputs(output, "ses", res_ses, "Simple Exponential Smoothing", diag)
 
     # --- Quick and dirty seasonal factors -----------------------------------
     res_qd <- reactive({
@@ -1079,7 +1334,7 @@ forecasting_server <- function(id) {
                     paste0("At least 2 full seasons (", 2 * s$N, " values) are needed for N = ", s$N, ".")))
       finish(fc_qd(d, s$N, s$h), d)
     })
-    fc_outputs(output, "qd", res_qd, "Seasonal Factors (Quick and Dirty)")
+    fc_outputs(output, "qd", res_qd, "Seasonal Factors (Quick and Dirty)", diag)
 
     # --- Holt -------------------------------------------------------------------
     holt_ini <- reactive({
@@ -1106,13 +1361,17 @@ forecasting_server <- function(id) {
         names(srch)[3] <- s$crit
       } else { a <- input$holt_a; b <- input$holt_b }
       r <- fc_holt(d, a, b, ini$S0, ini$G0, s$h, ini$txt)
+      if (!is.null(srch) && max(a, b) >= 0.95)
+        r$warn <- paste0("The search pushed a smoothing constant to its upper limit (alpha = ", a, ", beta = ", b,
+                         "). The method is chasing the last values, often because the data is seasonal; ",
+                         "consider Winters' method.")
       if (!is.null(srch)) {
         r$search <- srch
         r$search_title <- paste0("Search result: grid 0.05 then 0.01 around the best point, best 5 by ", s$crit)
       }
       finish(r, d)
     })
-    fc_outputs(output, "holt", res_holt, "Holt's Method")
+    fc_outputs(output, "holt", res_holt, "Holt's Method", diag)
 
     # --- Seasonal decomposition ---------------------------------------------
     res_dec <- reactive({
@@ -1121,7 +1380,7 @@ forecasting_server <- function(id) {
                     paste0("At least 2 full seasons (", 2 * s$N, " values) are needed for N = ", s$N, ".")))
       finish(fc_decomp(d, s$N, s$h, isTRUE(input$dec_fill), input$dec_trend), d)
     })
-    fc_outputs(output, "dec", res_dec, "Seasonal Decomposition")
+    fc_outputs(output, "dec", res_dec, "Seasonal Decomposition", diag)
 
     # --- Winters ---------------------------------------------------------------
     res_win <- reactive({
@@ -1152,13 +1411,17 @@ forecasting_server <- function(id) {
         names(srch)[4] <- s$crit
       } else { a <- input$win_a; b <- input$win_b; g <- input$win_g }
       r <- fc_winters(d, N, a, b, g, ini, s$h, txt)
+      if (!is.null(srch) && max(a, b, g) >= 0.9)
+        r$warn <- paste0("The search chose a very large constant (alpha = ", a, ", beta = ", b, ", gamma = ", g,
+                         "). Large constants react strongly to random noise; the lecture suggests values ",
+                         "between 0.1 and 0.2 for stable forecasts. Compare the errors before using these values.")
       if (!is.null(srch)) {
         r$search <- srch
         r$search_title <- paste0("Search result: grid 0.05 then 0.01 around the best point, best 5 by ", s$crit)
       }
       finish(r, d)
     })
-    fc_outputs(output, "win", res_win, "Winters' Method")
+    fc_outputs(output, "win", res_win, "Winters' Method", diag)
 
     # --- Box-Jenkins ---------------------------------------------------------
     bj_page <- function(key, type, label) {
@@ -1210,7 +1473,7 @@ forecasting_server <- function(id) {
         }
         finish(r, d)
       })
-      fc_outputs(output, key, res, label)
+      fc_outputs(output, key, res, label, diag)
       output[[paste0(key, "_fitstats")]] <- renderTable(tryCatch(res(), error = function(e) NULL)$fit_tab)
       output[[paste0(key, "_coef")]] <- renderTable(tryCatch(res(), error = function(e) NULL)$coef_tab)
       output[[paste0(key, "_acf")]] <- renderPlot({
