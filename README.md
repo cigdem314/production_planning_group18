@@ -2,7 +2,6 @@
 
 | Menu | File | Contents |
 |---|---|---|
-| Learning Curve | `R/learning_curve.R` | Built-in sample data (30 units) or data upload (Excel / CSV); learning curve Y(u) = a u^(-b) with a and L estimated by log-log regression or entered manually; fit errors (MAD, MSE, MAPE) and forecasts for the next units |
 | Forecasting | `R/forecasting.R` | Built-in sample data (48 months of sales) or data upload (Excel / CSV); Moving Average, Weighted MA, Simple Exponential Smoothing, Seasonal Factors (quick and dirty); Holt's method; Seasonal Decomposition, Winters' method; AR, MA, ARMA, ARIMA (Box-Jenkins) |
 | Aggregate Planning | `R/aggregate_planning.R` | Data upload (Excel / CSV) with editable period names; K entered directly or computed from past data; Heuristic plans: zero-inventory (chase), constant workforce (level) and mixed; Linear programming with options for overtime, idle time and subcontracting; Transportation method (north-west corner, cheapest cell first, optimal); Disaggregation of the aggregate plan with the square-root rule |
 | Facility Layout | `R/facility_layout.R` | From-to chart (trips x distance x cost per unit distance, row and column totals, largest cells highlighted); Assignment model solved with the Hungarian method (forbidden pairs, dummy machines, step-by-step tables, minimum total cost); Pairwise exchange (CRAFT idea): swaps the centroids of every pair of departments, applies the best swap and repeats until no improvement, with the cost of every candidate in every iteration |
@@ -17,6 +16,6 @@ The Facility Layout and Facility Location pages start with example data and acce
 
 Each inventory page shows a results table, a plot and a one-sentence policy summary (for example, "Order 200 units when the stock falls to 100 units"). The ABC results and the policy tables can be downloaded as Excel or CSV. Input checks give a clear warning for missing or negative values, for P <= demand in EPQ, and for price breaks that are not increasing.
 
-Both the Learning Curve and the Forecasting modules open with built-in sample data, so results are shown without uploading a file. The Facility and Inventory modules also open with example data.
+The Forecasting module opens with built-in sample data, so results are shown without uploading a file. The Facility and Inventory modules also open with example data.
 
 Packages: shiny, readxl, lpSolve, writexl.
