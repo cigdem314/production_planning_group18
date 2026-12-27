@@ -1581,7 +1581,7 @@
       "checksum": "4c2d64c4c5b87c92f4faa2605b99d8fb"
     },
     "app.R": {
-      "checksum": "e8efbb2773c7cd7f35efe1072f7c6511"
+      "checksum": "4da3dce17b3e0b87cae3dd9a6482bf19"
     },
     "data/inventory_items_example.csv": {
       "checksum": "dedcd90ca00b93a68250f929aa1bc44f"
@@ -1592,20 +1592,23 @@
     "data/newsvendor_demand_example.csv": {
       "checksum": "2fcd38269a935d627235e3cc237c5b85"
     },
-    "R/aggregate planning.R": {
-      "checksum": "668586362deaae5bfc4c28d1a057e62a"
+    "R/aggregate_planning.R": {
+      "checksum": "e4eb31d40bf89f9b659e56b825507a32"
     },
     "R/facility_layout.R": {
-      "checksum": "bdbf963db2f1f4a5f2844bfa700706d3"
+      "checksum": "a70645864119154407a0f96fe034f0b4"
     },
     "R/facility_location.R": {
-      "checksum": "06b7898afb7c0234d541b5ec2c8ad22c"
+      "checksum": "375b8538ded4473fd6c10b1da0277e21"
     },
     "R/forecasting.R": {
       "checksum": "3a19c875e92e3b427ca48c24a28bb446"
     },
     "R/inventory_planning.R": {
-      "checksum": "fa565ad5cc43276d2fd7e03a19123525"
+      "checksum": "47130b306170c757947faeaf98b2fbd5"
+    },
+    "R/ux_helpers.R": {
+      "checksum": "9215882aa0688c0c8e86a9f2a3a30f25"
     },
     "README.md": {
       "checksum": "366445f9cddb2d7c2775fd7b88d15572"
