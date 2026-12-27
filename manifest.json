@@ -1577,8 +1577,20 @@
     }
   },
   "files": {
+    ".RData": {
+      "checksum": "4c2d64c4c5b87c92f4faa2605b99d8fb"
+    },
     "app.R": {
-      "checksum": "787cecd0b45dfdb5afec1a3106342138"
+      "checksum": "e8efbb2773c7cd7f35efe1072f7c6511"
+    },
+    "data/inventory_items_example.csv": {
+      "checksum": "dedcd90ca00b93a68250f929aa1bc44f"
+    },
+    "data/inventory_items_example.xlsx": {
+      "checksum": "14ab8bbcf4c52d5545b1a35d3b97d063"
+    },
+    "data/newsvendor_demand_example.csv": {
+      "checksum": "2fcd38269a935d627235e3cc237c5b85"
     },
     "R/aggregate planning.R": {
       "checksum": "668586362deaae5bfc4c28d1a057e62a"
@@ -1594,9 +1606,6 @@
     },
     "R/inventory_planning.R": {
       "checksum": "fa565ad5cc43276d2fd7e03a19123525"
-    },
-    "R/learning_curve.R": {
-      "checksum": "fd21015b6fc04df71190816134be7752"
     },
     "README.md": {
       "checksum": "366445f9cddb2d7c2775fd7b88d15572"
